@@ -1,15 +1,10 @@
 import torch
 from torch import Tensor
 
-from .base import Folded
+from ..components import Folded, Fuzzy
 
 
-class Robustness(Folded):
-    def __init__(self):
-        super().__init__()
-        self.register_buffer('top', torch.tensor(float('inf')))
-        self.register_buffer('bottom', torch.tensor(float('-inf')))
-
+class KleeneDienes(Folded, Fuzzy):
     def meet(self, x: Tensor, y: Tensor) -> Tensor:
         return torch.minimum(x, y)
 
@@ -17,10 +12,7 @@ class Robustness(Folded):
         return torch.maximum(x, y)
 
     def implies(self, x: Tensor, y: Tensor) -> Tensor:
-        return torch.maximum(-x, y)
-
-    def neg(self, x: Tensor) -> Tensor:
-        return -x
+        return torch.maximum(1 - x, y)
 
     def running_meet(self, x: Tensor) -> Tensor:
         return torch.cummin(x, dim=-1).values

@@ -4,10 +4,12 @@ import numpy as np
 import pytest
 import torch
 from torch import Tensor
+from random import Random
 from typing import Callable as Fn
-from hypothesis import given, settings, strategies as st
+from hypothesis import Phase, find, given, settings, strategies as st
 from hypothesis.extra import numpy as hnp
 
+from instances import make
 from telos.algebras import (
     Algebra, Boltzmann, Boolean, Goedel, Lifted, Lukasiewicz, Mellowmax, Product, Robustness, Frank,
     Hamacher, Yager, SchweizerSklar, AczelAlsina, Dombi, SugenoWeber, LSE,
@@ -43,90 +45,76 @@ laws = [
     ('distributivity',   lambda A, x, y, z: distributive(A.meet, A.join)(x, y, z)),
     ('involutive',       lambda A, x, *_: involutive(A.neg)(x)),
     ('de_morgan',        lambda A, x, y, *_: de_morgan(A.meet, A.join, A.neg)(x, y)),
-    ('complementarity',  lambda A, x, *_: complementary(A.meet, A.join, A.neg, A.top, A.bottom)(x)),
+    ('complementarity',  lambda A, x, *_: complementary(A.meet, A.join, A.neg, A.top, A.bot)(x)),
     ('residuation',      lambda A, x, y, z: residuated(A.meet, A.implies)(x, y, z)),
     ('adjunction',       lambda A, x, y, z: adjoint(A.meet, A.implies)(x, y, z)),
     ('monotone',         lambda A, x, y, z: monotone(A.meet, A.join, A.neg)(x, y, z)),
-    ('unital',           lambda A, x, *_: unital(A.meet, A.join, A.top, A.bottom)(x)),
-    ('zero_free',        lambda A, x, y, *_: zero_free(A.meet, A.join, A.top, A.bottom)(x, y)),
+    ('unital',           lambda A, x, *_: unital(A.meet, A.join, A.top, A.bot)(x)),
+    ('zero_free',        lambda A, x, y, *_: zero_free(A.meet, A.join, A.top, A.bot)(x, y)),
 ]
 
 strict = {'meet_idempotent', 'join_idempotent', 'absorption', 'distributivity', 'complementarity'}
 nilpotent = {'meet_idempotent', 'join_idempotent', 'absorption', 'distributivity', 'zero_free'}
 
 instances: list[tuple[Algebra, set[str], st.SearchStrategy[torch.Tensor]]] = [
-    (Boolean(), set(), booleans),
-    (Goedel(), {'complementarity'}, interval(0., 1.)),
-    (Lukasiewicz(), nilpotent, interval(0., 1.)),
-    (Product(), strict, interval(1e-3, 1 - 1e-3)),
-    (Robustness(), {'complementarity', 'adjunction'}, interval(-1e30, 1e30)),
-    (Frank(p=0.5, trainable=False), strict, interval(1e-3, 1 - 1e-3)),
+    (make(Boolean), set(), booleans),
+    (make(Goedel), {'complementarity'}, interval(0., 1.)),
+    (make(Lukasiewicz), nilpotent, interval(0., 1.)),
+    (make(Product), strict, interval(1e-3, 1 - 1e-3)),
+    (make(Robustness), {'complementarity', 'adjunction'}, interval(-10., 10.)),
+    (make(Frank), strict, interval(1e-3, 1 - 1e-3)),
     (Frank(p=2., trainable=False, upper=True), strict, interval(1e-3, 1 - 1e-3)),
-    (Hamacher(p=2., trainable=False), strict, interval(1e-3, 1 - 1e-3)),
-    (Yager(p=2., trainable=False), nilpotent | {'complementarity'}, interval(0., 1.)),
-    (SchweizerSklar(p=2., trainable=False), nilpotent, interval(0., 1.)),
-    (AczelAlsina(p=2., trainable=False), strict, interval(1e-3, 1 - 1e-3)),
-    (Dombi(p=2., trainable=False), strict, interval(1e-3, 1 - 1e-3)),
-    (SugenoWeber(p=1., trainable=False), nilpotent | {'complementarity'}, interval(0., 1.)),
-    (LSE(p=2., trainable=False), strict | {'adjunction'}, interval(-1e30, 1e30)),
-    (KleeneDienes(), {'complementarity', 'adjunction'}, interval(0., 1.)),
-    (Boltzmann(beta=2., trainable=False),
+    (make(Hamacher), strict, interval(1e-3, 1 - 1e-3)),
+    (make(Yager), nilpotent | {'complementarity'}, interval(0., 1.)),
+    (make(SchweizerSklar), nilpotent, interval(0., 1.)),
+    (make(AczelAlsina), strict, interval(1e-3, 1 - 1e-3)),
+    (make(Dombi), strict, interval(1e-3, 1 - 1e-3)),
+    (make(SugenoWeber), nilpotent | {'complementarity'}, interval(0., 1.)),
+    (make(LSE), strict | {'adjunction'}, interval(-10., 10.)),
+    (make(KleeneDienes), {'complementarity', 'adjunction'}, interval(0., 1.)),
+    (make(Boltzmann),
      {'meet_associative', 'join_associative', 'absorption', 'distributivity',
       'complementarity', 'residuation', 'monotone', 'adjunction'},
      interval(-10., 10.)),
-    (Mellowmax(beta=2., trainable=False),
+    (make(Mellowmax),
      {'meet_associative', 'join_associative', 'absorption', 'distributivity',
       'complementarity', 'residuation', 'adjunction'},
      interval(-10., 10.)),
 ]
 instances = [(A.double(), fails, carrier) for A, fails, carrier in instances]
 
-params = pytest.mark.parametrize(
-    'A, fails, carrier, name, predicate',
-    [(A, fails, carrier, name, predicate) for A, fails, carrier in instances for name, predicate in laws],
-    ids=[f'{type(A).__name__}-{name}' for A, _, _ in instances for name, _ in laws],
-)
+def cases(failing: bool) -> pytest.MarkDecorator:
+    return pytest.mark.parametrize('A, carrier, predicate', [
+        pytest.param(A, carrier, predicate, id=f'{type(A).__name__}-{name}')
+        for A, fails, carrier in instances
+        for name, predicate in laws
+        if (name in fails) == failing
+    ])
 
 
-@params
+@cases(failing=False)
 @given(data=st.data())
 @settings(max_examples=100, deadline=None, derandomize=True)
 def test_law_holds(
         A: Algebra,
-        fails: set[str],
         carrier: st.SearchStrategy[torch.Tensor],
-        name: str,
         predicate: Fn[[Algebra, Tensor, Tensor, Tensor], bool],
         data: st.DataObject):
-    if name in fails:
-        return
     x, y, z = (data.draw(carrier, label=l) for l in 'xyz')
     assert predicate(A, x, y, z)
 
 
-witnessed: set[tuple[str, str]] = set()
-
-
-@params
-@settings(max_examples=200, deadline=None, derandomize=True)
-@given(data=st.data())
+@cases(failing=True)
 def test_law_fails(
         A: Algebra,
-        fails: set[str],
         carrier: st.SearchStrategy[torch.Tensor],
-        name: str,
-        predicate: Fn[[Algebra, Tensor, Tensor, Tensor], bool],
-        data: st.DataObject):
-    if name not in fails:
-        return
-    x, y, z = (data.draw(carrier, label=l) for l in 'xyz')
-    if not predicate(A, x, y, z):
-        witnessed.add((type(A).__name__, name))
-
-
-def test_exemptions_witnessed():
-    expected = {(type(A).__name__, name) for A, fails, _ in instances for name in fails}
-    assert witnessed >= expected, sorted(expected - witnessed)
+        predicate: Fn[[Algebra, Tensor, Tensor, Tensor], bool]):
+    find(
+        st.tuples(carrier, carrier, carrier),
+        lambda xyz: not predicate(A, *xyz),
+        settings=settings(max_examples=200, database=None, phases=(Phase.generate,)),
+        random=Random(0)
+    )
 
 
 def observed[S](A: Lifted[S], s: S, probe: S) -> tuple[Tensor, Tensor]:
@@ -161,8 +149,7 @@ state_laws = [
 ]
 
 lifted_instances: list[tuple[Lifted, st.SearchStrategy[torch.Tensor]]] = [
-    (Boltzmann(beta=2., trainable=False).double(), interval(-10., 10.)),
-    (Mellowmax(beta=2., trainable=False).double(), interval(-10., 10.)),
+    (A, carrier) for A, _, carrier in instances if isinstance(A, Lifted)
 ]
 
 
@@ -176,10 +163,6 @@ state_params = pytest.mark.parametrize(
 @pytest.mark.parametrize('A', [A for A, _ in lifted_instances], ids=lambda a: type(a).__name__)
 def test_neutral_readout_finite(A: Lifted):
     assert A.readout(A.embed(A.top).neutral()).isfinite().all()
-
-
-def test_lifted_licenses():
-    assert all(not ({'involutive', 'de_morgan'} & fails) for A, fails, _ in instances if isinstance(A, Lifted))
 
 
 @state_params

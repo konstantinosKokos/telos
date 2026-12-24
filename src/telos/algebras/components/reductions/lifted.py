@@ -1,11 +1,11 @@
 import torch
-from torch.nn.functional import pad
 from abc import ABC, abstractmethod
-from typing import Self
-from itertools import count, takewhile
 from functools import reduce
+from itertools import count, takewhile
+from torch import Tensor
+from typing import Callable as Fn, Self
 
-from .base import Algebra, Fn, Tensor
+from ..base import Algebra
 
 
 class State(ABC):
@@ -47,8 +47,6 @@ class Lifted[S: State](Algebra, ABC):
     @abstractmethod
     def readout(self, x: S) -> Tensor: ...
 
-    def shift(self, x: Tensor) -> Tensor: return pad(x[..., 1:], pad=(0, 1), value=self.bottom)
-
     def meet(self, x: Tensor, y: Tensor) -> Tensor: return self.readout(self.embed(x).combine(self.embed(y)))
     def join(self, x: Tensor, y: Tensor) -> Tensor: return self.neg(self.meet(self.neg(x), self.neg(y)))
     def implies(self, x: Tensor, y: Tensor) -> Tensor: return self.join(self.neg(x), y)
@@ -61,4 +59,4 @@ class Lifted[S: State](Algebra, ABC):
     def span_meet(self, x: Tensor) -> Tensor:
         n = x.size(-1)
         mask = torch.triu(torch.ones(n, n, device=x.device)).bool()
-        return torch.where(mask, self.readout(windows(self.embed(x))), self.bottom)
+        return torch.where(mask, self.readout(windows(self.embed(x))), self.bot)

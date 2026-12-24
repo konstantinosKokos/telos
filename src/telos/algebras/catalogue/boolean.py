@@ -1,14 +1,14 @@
 import torch
 from torch import Tensor
 
-from .base import Folded
+from ..components import Folded
 
 
 class Boolean(Folded):
     def __init__(self):
         super().__init__()
         self.register_buffer('top', torch.tensor(True))
-        self.register_buffer('bottom', torch.tensor(False))
+        self.register_buffer('bot', torch.tensor(False))
 
     def meet(self, x: Tensor, y: Tensor) -> Tensor:
         return torch.bitwise_and(x, y)

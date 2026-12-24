@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import pytest
 import torch
 from torch import Tensor
@@ -7,40 +8,28 @@ from typing import Callable as Fn
 from functools import reduce
 from itertools import accumulate
 
+from instances import catalogue, make
 from telos.algebras import (
-    Archimedean, Boltzmann, Boolean, Goedel, Lifted, Lukasiewicz, Mellowmax, Product, Robustness, Frank,
-    Hamacher, Yager, SchweizerSklar, AczelAlsina, Dombi, SugenoWeber, LSE,
-    KleeneDienes, State, Folded,
+    Algebra, Archimedean, Lifted, Lukasiewicz, Product, Frank, Hamacher, Yager, SchweizerSklar,
+    AczelAlsina, Dombi, SugenoWeber, State, Folded,
 )
-from telos.algebras.base import scan, fold, span
-from telos.algebras.properties import generated
+from telos.algebras.components import scan, fold, span
+from telos.algebras.properties import close, generated
 
 
-algebras: list[Folded] = [
-    Boolean(),
-    Goedel(),
-    Lukasiewicz(),
-    Product(),
-    Robustness(),
-    Frank(p=0.5, trainable=False),
-    Hamacher(p=2., trainable=False),
-    Yager(p=2., trainable=False),
-    SchweizerSklar(p=2., trainable=False),
-    AczelAlsina(p=2., trainable=False),
-    Dombi(p=2., trainable=False),
-    SugenoWeber(p=1., trainable=False),
-    LSE(p=2., trainable=False),
-    KleeneDienes(),
-]
+def every[A: Algebra](kind: type[A]) -> list[A]:
+    return [make(cls) for cls in catalogue if issubclass(cls, kind)]
+
+
 batch, time = 4, 12
 
 checks: list[tuple[str, Fn[[Folded], Fn[[Tensor], Tensor]]]] = [
     ('running_meet', lambda A: scan(A.meet)),
     ('running_join', lambda A: scan(A.join)),
     ('forall',       lambda A: fold(A.meet, A.top)),
-    ('exists',       lambda A: fold(A.join, A.bottom)),
-    ('span_meet',    lambda A: span(scan(A.meet), A.top, A.bottom)),
-    ('span_join',    lambda A: span(scan(A.join), A.bottom, A.bottom)),
+    ('exists',       lambda A: fold(A.join, A.bot)),
+    ('span_meet',    lambda A: span(scan(A.meet), A.top, A.bot)),
+    ('span_join',    lambda A: span(scan(A.join), A.bot, A.bot)),
 ]
 
 
@@ -53,15 +42,11 @@ def samples() -> dict[torch.dtype, Tensor]:
     }
 
 
-def close(a: Tensor, b: Tensor) -> bool:
-    return torch.equal(a, b) if a.dtype == torch.bool else torch.allclose(a, b, rtol=1e-4, atol=1e-5)
-
-
 def grad(out: Tensor, x: Tensor) -> Tensor:
     return torch.autograd.grad(out.sum(), x)[0]
 
 
-@pytest.mark.parametrize('A', algebras, ids=lambda a: type(a).__name__)
+@pytest.mark.parametrize('A', every(Folded), ids=lambda a: type(a).__name__)
 @pytest.mark.parametrize('name, reference', checks, ids=[c[0] for c in checks])
 def test_override(
         A: Folded,
@@ -75,16 +60,33 @@ def test_override(
         assert close(grad(override, x), grad(spec, x))
 
 
-@pytest.mark.parametrize('A', [A for A in algebras if isinstance(A, Archimedean)], ids=lambda a: type(a).__name__)
+@pytest.mark.parametrize('A', every(Archimedean), ids=lambda a: type(a).__name__)
+def test_unit(A: Archimedean):
+    zero = torch.zeros_like(A.top)
+    assert close(A.g(A.top), zero)
+    assert close(A.g_inv(zero), A.top)
+
+
+closed_forms: dict[type[Archimedean], Fn[[Tensor, Tensor], Tensor]] = {
+    Lukasiewicz: lambda x, y: torch.clamp(x + y - 1, min=0.),
+    Product: lambda x, y: x * y,
+    Frank: lambda x, y: torch.log1p((0.5 ** x - 1) * (0.5 ** y - 1) / (0.5 - 1)) / math.log(0.5),
+    Hamacher: lambda x, y: x * y / (2 - (x + y - x * y)),
+    Yager: lambda x, y: torch.clamp(1 - torch.sqrt((1 - x) ** 2 + (1 - y) ** 2), min=0.),
+    SchweizerSklar: lambda x, y: torch.sqrt(torch.clamp(x ** 2 + y ** 2 - 1, min=0.)),
+    AczelAlsina: lambda x, y: torch.exp(-torch.sqrt(torch.log(x) ** 2 + torch.log(y) ** 2)),
+    Dombi: lambda x, y: 1 / (1 + torch.sqrt((1 / x - 1) ** 2 + (1 / y - 1) ** 2)),
+    SugenoWeber: lambda x, y: torch.clamp((x + y - 1 + x * y) / 2, min=0.),
+}
+
+
+@pytest.mark.parametrize('A', every(Archimedean), ids=lambda a: type(a).__name__)
 def test_generated(A: Archimedean, samples: dict[torch.dtype, Tensor]):
     x = samples[torch.float32]
-    assert generated(A.meet, A.g, A.g_inv)(x, x.flip(0))
+    assert generated(closed_forms[type(A)], A.g, A.g_inv)(x, x.flip(0))
 
 
-lifted: list[Lifted] = [
-    Boltzmann(beta=2., trainable=False),
-    Mellowmax(beta=2., trainable=False),
-]
+lifted: list[Lifted] = every(Lifted)
 
 
 def ticks[S: State](A: Lifted[S], x: Tensor) -> list[S]:
@@ -110,5 +112,5 @@ def test_lifted_span(A: Lifted):
     for t in range(time):
         for u in range(time):
             reference = (A.readout(reduce(lambda a, b: a.combine(b), parts[t:u + 1])) if u >= t
-                         else A.bottom.expand(batch))
+                         else A.bot.expand(batch))
             assert close(windows[..., t, u], reference)

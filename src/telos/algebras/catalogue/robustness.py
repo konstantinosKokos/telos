@@ -1,10 +1,10 @@
 import torch
 from torch import Tensor
 
-from .base import Fuzzy
+from ..components import Folded, Real
 
 
-class Goedel(Fuzzy):
+class Robustness(Folded, Real):
     def meet(self, x: Tensor, y: Tensor) -> Tensor:
         return torch.minimum(x, y)
 
@@ -12,7 +12,7 @@ class Goedel(Fuzzy):
         return torch.maximum(x, y)
 
     def implies(self, x: Tensor, y: Tensor) -> Tensor:
-        return torch.where(torch.le(x, y), self.top, y)
+        return torch.maximum(-x, y)
 
     def running_meet(self, x: Tensor) -> Tensor:
         return torch.cummin(x, dim=-1).values

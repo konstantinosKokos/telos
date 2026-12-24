@@ -10,10 +10,10 @@ Sampler = Fn[[tuple[int, ...]], Tensor]
 DURATIONS: tuple[int, ...] = (8, 16, 32, 64, 128, 256, 512)
 
 
-def shares(reduce: Reduction) -> Reduction:
+def shares(fn: Reduction) -> Reduction:
     def f(x: Tensor) -> Tensor:
         x = x.detach().requires_grad_(True)
-        return torch.autograd.grad(reduce(x).sum(), x)[0]
+        return torch.autograd.grad(fn(x).sum(), x)[0]
     return f
 
 
@@ -29,9 +29,9 @@ def normalized(reduce: Reduction) -> Fn[[Tensor], bool]:
     return f
 
 
-def selective(reduce: Reduction) -> Fn[[Tensor], bool]:
+def selective(fn: Reduction) -> Fn[[Tensor], bool]:
     def f(x: Tensor) -> bool:
-        g = shares(reduce)(x).abs()
+        g = shares(fn)(x).abs().flatten(1)
         return bool(((g > 1e-3 * g.amax(dim=-1, keepdim=True)).sum(dim=-1) == 1).all())
     return f
 
@@ -42,9 +42,17 @@ def mass(reduce: Reduction) -> Fn[[Tensor], Tensor]:
     return f
 
 
-def collapsing(reduce: Reduction, bottom: Tensor) -> Fn[[Tensor], bool]:
+def collapsing(reduce: Reduction, bot: Tensor) -> Fn[[Tensor], bool]:
     def f(x: Tensor) -> bool:
-        return bool((reduce(x) == bottom).any())
+        return bool((reduce(x) == bot).any())
+    return f
+
+
+def finite(fn: Reduction, *parameters: Tensor) -> Fn[[Tensor], bool]:
+    def f(x: Tensor) -> bool:
+        x = x.detach().requires_grad_(True)
+        grads = torch.autograd.grad(fn(x).sum(), (x, *parameters), materialize_grads=True)
+        return all(bool(grad.isfinite().all()) for grad in grads)
     return f
 
 

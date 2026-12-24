@@ -1,10 +1,10 @@
 import torch
 from torch import Tensor
 
-from .base import Fuzzy
+from ..components import Folded, Fuzzy
 
 
-class KleeneDienes(Fuzzy):
+class Goedel(Folded, Fuzzy):
     def meet(self, x: Tensor, y: Tensor) -> Tensor:
         return torch.minimum(x, y)
 
@@ -12,7 +12,7 @@ class KleeneDienes(Fuzzy):
         return torch.maximum(x, y)
 
     def implies(self, x: Tensor, y: Tensor) -> Tensor:
-        return torch.maximum(1 - x, y)
+        return torch.where(torch.le(x, y), self.top, y)
 
     def running_meet(self, x: Tensor) -> Tensor:
         return torch.cummin(x, dim=-1).values

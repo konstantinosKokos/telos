@@ -3,7 +3,9 @@ from __future__ import annotations
 import torch
 from torch import Tensor
 from torch.nn import Parameter
-from .lifted import State, Lifted, Fn
+from typing import Callable as Fn
+
+from ..components import Lifted, Real, State
 
 
 class BoltzmannState(State):
@@ -39,29 +41,17 @@ class BoltzmannState(State):
     def device(self) -> torch.device: return self.max.device
 
 
-class Boltzmann(Lifted[BoltzmannState]):
-    def __init__(self, beta: float, trainable: bool = False, bound: float = 1e30):
-        super().__init__()
+class Boltzmann(Lifted[BoltzmannState], Real):
+    def __init__(self, beta: float, trainable: bool = False, **real: float):
+        super().__init__(**real)
         self._beta = Parameter(torch.tensor(float(beta)), requires_grad=trainable)
-        self.bound = bound
 
     @property
     def beta(self) -> Tensor:
         return torch.clamp(self._beta, min=1e-3)
 
-    @property
-    def top(self) -> Tensor:
-        return self._beta.new_tensor(self.bound)
-
-    @property
-    def bottom(self) -> Tensor:
-        return self._beta.new_tensor(-self.bound)
-
     def embed(self, x: Tensor) -> BoltzmannState:
         return BoltzmannState(max=-self.beta * x, weight=torch.ones_like(x), wsum=x)
-
-    def neg(self, x: Tensor) -> Tensor:
-        return -x
 
     def readout(self, s: BoltzmannState) -> Tensor:
         return s.wsum / torch.where(s.weight == 0, torch.ones_like(s.weight), s.weight)

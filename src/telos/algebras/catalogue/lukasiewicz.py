@@ -1,7 +1,7 @@
 import torch
 from torch import Tensor
 
-from .base import Archimedean, Fuzzy
+from ..components import Archimedean, Fuzzy
 
 
 class Lukasiewicz(Archimedean, Fuzzy):

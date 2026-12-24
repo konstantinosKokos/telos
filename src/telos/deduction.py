@@ -91,7 +91,7 @@ class Model(Module):
                 case AbstractTop():
                     return reshape(algebra.top)
                 case AbstractBottom():
-                    return reshape(algebra.bottom)
+                    return reshape(algebra.bot)
                 case Variable(_):
                     return trace[conclusion]
                 case Negation(Until(AbstractTop(), Negation(x))):
@@ -99,7 +99,7 @@ class Model(Module):
                 case Negation(x):
                     return algebra.neg(go(trace, x))
                 case Next(x):
-                    return algebra.shift(go(trace, x))
+                    return algebra.rshift(go(trace, x))
                 case Disjunction(l, r):
                     return algebra.join(go(trace, l), go(trace, r))
                 case Conjunction(l, r):

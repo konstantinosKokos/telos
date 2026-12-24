@@ -8,6 +8,10 @@ def close(a: Tensor, b: Tensor) -> bool:
     return torch.allclose(a, b, rtol=1e-4, atol=1e-5)
 
 
+def leq(a: Tensor, b: Tensor) -> bool:
+    return bool((a <= b).all()) if a.dtype == torch.bool else bool((a <= b + 1e-5).all())
+
+
 def commutative(fn: Fn[[Tensor, Tensor], Tensor]) -> Fn[[Tensor, Tensor], bool]:
     def f(x: Tensor, y: Tensor) -> bool:
         return close(fn(x, y), fn(y, x))
@@ -74,11 +78,11 @@ def complementary(
         join: Fn[[Tensor, Tensor], Tensor],
         neg: Fn[[Tensor], Tensor],
         top: Tensor,
-        bottom: Tensor
+        bot: Tensor
 ) -> Fn[[Tensor], bool]:
     def f(x: Tensor) -> bool:
         return all(
-            (close(meet(x, neg(x)), bottom),
+            (close(meet(x, neg(x)), bot),
              close(join(x, neg(x)), top))
         )
     return f
@@ -89,9 +93,6 @@ def monotone(
         join: Fn[[Tensor, Tensor], Tensor],
         neg: Fn[[Tensor], Tensor]
 ) -> Fn[[Tensor, Tensor, Tensor], bool]:
-    def leq(a: Tensor, b: Tensor) -> bool:
-        return bool((a <= b).all()) if a.dtype == torch.bool else bool((a <= b + 1e-5).all())
-
     def f(x: Tensor, y: Tensor, z: Tensor) -> bool:
         lo, hi = torch.minimum(x, y), torch.maximum(x, y)
         return all(
@@ -106,12 +107,12 @@ def unital(
         meet: Fn[[Tensor, Tensor], Tensor],
         join: Fn[[Tensor, Tensor], Tensor],
         top: Tensor,
-        bottom: Tensor
+        bot: Tensor
 ) -> Fn[[Tensor], bool]:
     def f(x: Tensor) -> bool:
         return all(
             (close(meet(x, top), x),
-             close(join(x, bottom), x))
+             close(join(x, bot), x))
         )
     return f
 
@@ -120,11 +121,11 @@ def zero_free(
         meet: Fn[[Tensor, Tensor], Tensor],
         join: Fn[[Tensor, Tensor], Tensor],
         top: Tensor,
-        bottom: Tensor
+        bot: Tensor
 ) -> Fn[[Tensor, Tensor], bool]:
     def f(x: Tensor, y: Tensor) -> bool:
         return all(
-            (((x == bottom) | (y == bottom) | (meet(x, y) != bottom)).all(),
+            (((x == bot) | (y == bot) | (meet(x, y) != bot)).all(),
              ((x == top) | (y == top) | (join(x, y) != top)).all())
         )
     return f
@@ -143,9 +144,6 @@ def adjoint(
         meet: Fn[[Tensor, Tensor], Tensor],
         implies: Fn[[Tensor, Tensor], Tensor],
 ) -> Fn[[Tensor, Tensor, Tensor], bool]:
-    def leq(a: Tensor, b: Tensor) -> bool:
-        return bool((a <= b).all()) if a.dtype == torch.bool else bool((a <= b + 1e-5).all())
-
     def f(x: Tensor, y: Tensor, z: Tensor) -> bool:
         return all(
             (leq(meet(x, implies(x, z)), z),

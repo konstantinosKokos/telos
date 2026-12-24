@@ -84,7 +84,7 @@ for adding more.
 #### Abstract
 
 An `Algebra` is a `torch.nn.Module` that fixes the semantics of every connective. It declares two designated elements 
-(`top` and `bottom`) and four pointwise primitives:
+(`top` and `bot`) and four pointwise primitives:
 
 | Connective   | Method          |
 |--------------|-----------------|
@@ -94,14 +94,21 @@ An `Algebra` is a `torch.nn.Module` that fixes the semantics of every connective
 | `¬Φ`         | `neg(x)`        |
 
 The temporal operators are carried by `shift` (for `X`) and five sequence reductions (`running_meet`, `running_join`, 
-`exists`, `forall`, and `span_meet`). `Algebra` itself supplies no bodies and commits to no carrier; three intermediate 
-classes do so, each along a different route:
+`exists`, `forall`, and `span_meet`). `Algebra` itself commits to no carrier and no way of reducing a sequence. 
+`telos.algebras.components` supplies both, as two independent choices.
+
+A _carrier_ fixes `top`, `bot` and `neg`:
+
+- `Fuzzy` is the unit interval, with `neg(x) = 1 - x`.
+- `Real` is the real line, with `neg(x) = -x`. Its ends are `±bound` (by default `1e3`), which should exceed every 
+  signal.
+
+A _reduction_ fixes the sequence operations:
 
 - `Folded` derives every reduction from the pointwise primitives via functional iterators (`scan`, `fold`, and a 
-  triangular-mask `span` combinator); `top` and `bottom` are registered as buffers. The derived definitions double as 
-  an executable specification: subclasses override them with a vectorized closed form where one exists, and 
-  `tests/test_overrides.py` checks each override against the fold it displaces, in both value and gradient. A 
-  convenience subclass `Fuzzy` handles the common case of a `[0, 1]` carrier with `neg(x) = 1 - x`.
+  triangular-mask `span` combinator). The derived definitions double as an executable specification: subclasses 
+  override them with a vectorized closed form where one exists, and `tests/test_overrides.py` checks each override 
+  against the default fold, in both value and gradient.
 - `Archimedean` specializes `Folded` to t-norms with an additive generator: implement the generator pair `g`/`g_inv`, 
   and the pointwise operations, the residuum, and optimized sequence reductions (sums and cumulative sums in 
   generator space) all come for free.
@@ -109,6 +116,16 @@ classes do so, each along a different route:
   reductions are not folds of their binary operation. Implementations provide an associative `combine` on states and 
   an `embed`/`readout` pair that is a _section_ (i.e. `readout ∘ embed = id`); the reductions are then derived as 
   logarithmic-depth parallel scans.
+
+`telos.algebras.catalogue` pairs the two:
+
+|               | `Fuzzy`                                                                                                                 | `Real`                   |
+|---------------|-------------------------------------------------------------------------------------------------------------------------|--------------------------|
+| `Folded`      | `Goedel`, `KleeneDienes`                                                                                                | `Robustness`, `LSE`      |
+| `Archimedean` | `Product`, `Lukasiewicz`, `Frank`, `Hamacher`, `Yager`, `SchweizerSklar`, `AczelAlsina`, `Dombi`, `SugenoWeber`         |                          |
+| `Lifted`      |                                                                                                                         | `Boltzmann`, `Mellowmax` |
+
+`Boolean` is `Folded` over a carrier of its own.
 
 Since `Algebra` extends `Module`, its parameters (if any) are first-class, and can optionally be trained end-to-end 
 just like a standard PyTorch module.
@@ -135,7 +152,7 @@ and `tests/test_gradients.py` for the gradient ones.
 | `KleeneDienes`   | `[0, 1]`    |   ✓   |       |   ✓   |   ✓   |   ✓   |       |   ✓   |     _sparse_     |
 | `Lukasiewicz`    | `[0, 1]`    |   ✓   |       |       |       |       |   ✓   |   ✓   |      _sat._      |
 | `Product`        | `[0, 1]`    |   ✓   |       |       |       |       |       |   ✓   |   _dec. (exp)_   |
-| `Robustness`     | `ℝ ∪ {±∞}`  |   ✓   |       |   ✓   |   ✓   |   ✓   |       |   ✓   |     _sparse_     |
+| `Robustness`     | `ℝ ∪ {±∞}`[^g] |   ✓   |       |   ✓   |   ✓   |   ✓   |       |   ✓   |     _sparse_     |
 | `Frank`          | `[0, 1]`    |   ✓   |   ✓   | [^c]  | [^c]  | [^c]  | [^b]  |   ✓   |   _dec. (exp)_   |
 | `Hamacher`       | `[0, 1]`    |   ✓   |   ✓   |       |       |       |       |   ✓   |   _dec. (exp)_   |
 | `Yager`          | `[0, 1]`    |   ✓   |   ✓   | [^b]  | [^b]  | [^b]  | [^d]  |   ✓   |      _sat._      |
@@ -143,9 +160,9 @@ and `tests/test_gradients.py` for the gradient ones.
 | `AczelAlsina`    | `[0, 1]`    |   ✓   |   ✓   | [^b]  | [^b]  | [^b]  |       |   ✓   |   _dec. (exp)_   |
 | `Dombi`          | `[0, 1]`    |   ✓   |   ✓   | [^b]  | [^b]  | [^b]  |       |   ✓   |  _dec. (poly)_   |
 | `SugenoWeber`    | `[0, 1]`    |   ✓   |   ✓   |       |       |       | [^c]  |   ✓   |      _sat._      |
-| `LSE`            | `ℝ ∪ {±∞}`  |   ✓   |   ✓   | [^b]  | [^b]  | [^b]  |       |   ✓   |     _dense_      |
-| `Boltzmann`[^f]  | `ℝ ∪ {±∞}`  |   ✓   |   ✓   |   ✓   |       |       |       |       |     _dense_      |
-| `Mellowmax`[^f]  | `ℝ ∪ {±∞}`  |   ✓   |   ✓   |   ✓   |       |       |       |   ✓   |     _dense_      |
+| `LSE`            | `ℝ ∪ {±∞}`[^g] |   ✓   |   ✓   | [^b]  | [^b]  | [^b]  |       |   ✓   |     _dense_      |
+| `Boltzmann`[^f]  | `ℝ ∪ {±∞}`[^g] |   ✓   |   ✓   |   ✓   |       |       |       |       |     _dense_      |
+| `Mellowmax`[^f]  | `ℝ ∪ {±∞}`[^g] |   ✓   |   ✓   |   ✓   |       |       |       |   ✓   |     _dense_      |
 
 [^a]: `Implies` is _not_ differentiable in its first argument.
 [^b]: When `p → ∞`.
@@ -153,6 +170,7 @@ and `tests/test_gradients.py` for the gradient ones.
 [^d]: When `p = 1`.
 [^e]: When `p ≥ 1`.
 [^f]: Binary `∧`/`∨` are non-associative at finite `β` (exact as `β → ∞`); associative and unital in state space.
+[^g]: `±∞` is represented by `±bound`; clamp infinite inputs to `[bot, top]`.
 
 Picking one: `Mellowmax` is the only entry that is simultaneously idempotent (so `□`/`◇` do not drift with trace 
 duration), monotone, and dense. `Goedel` and `Robustness` are idempotent and monotone but sparse; `LSE` is dense and 
@@ -161,14 +179,18 @@ monotone but not idempotent, so its verdicts move with duration; `Boltzmann` is 
 
 #### Writing your Own
 
-Pick the entry point that matches your semantics. Subclass `Folded` (or `Fuzzy`) and implement or inherit the top and 
-bottom elements and the four pointwise primitives; sequence reductions inherit defaults, which you can override where a 
-vectorized closed form exists. If your t-norm has an additive generator, subclass `Archimedean` and implement just 
-`g`/`g_inv`. If your reductions don't arise as folds of the pointwise primitives, subclass `Lifted` with a `State` 
-carrying an associative `combine`.
+Pick a reduction and a carrier, and inherit from both in that order, e.g. `class Goedel(Folded, Fuzzy)`. Then implement 
+what is left:
 
-See `telos.algebras.goedel` for a minimal reference, `telos.algebras.frank` for an example with a trainable 
-parameter, and `telos.algebras.mellowmax` for a lifted algebra.
+- for `Folded`, the primitives `meet`, `join` and `implies`; override the sequence reductions where a vectorized closed 
+  form exists;
+- for `Archimedean`, the generator pair `g`/`g_inv`;
+- for `Lifted`, a `State` carrying an associative `combine`, and the pair `embed`/`readout`.
+
+If neither carrier fits, define `top`, `bot` and `neg` yourself, as `Boolean` does.
+
+In `telos.algebras.catalogue`, see `goedel` for a minimal reference, `frank` for an example with a trainable parameter, 
+and `mellowmax` for a lifted algebra.
 
 #### Auditing your Own
 
@@ -237,8 +259,8 @@ Same formula, multiple algebras and evaluations across two trace dtypes.
 
 ## Implementation Notes
 - Telos evaluates LTL over finite, fixed-duration traces and cannot work with infinite streams.
-- `X(Φ)` is padded with `algebra.bottom` past the last time step, biasing trace-edge readings toward dissatisfaction. 
-  For the averaging algebras (`Boltzmann`, `Mellowmax`) `bottom` is a finite sentinel that participates in the mean 
+- `X(Φ)` is padded with `algebra.bot` past the last time step, biasing trace-edge readings toward dissatisfaction. 
+  For the averaging algebras (`Boltzmann`, `Mellowmax`) `bot` is a finite sentinel that participates in the mean 
   rather than annihilating it, so the padding reads as one emphatic vote instead of a hard floor.
 - `U(Φ₁, Φ₂)` uses the overlapping convention: `Φ₁` must hold at every tick up to and including the one that 
   witnesses `Φ₂`.
