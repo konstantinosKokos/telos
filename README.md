@@ -23,7 +23,7 @@ Requires Python `≥ 3.12` and torch `≥ 2.0`.
 
 Latest release:
 ```bash
-pip install git+https://github.com/konstantinosKokos/telos.git@v0.1.0
+pip install git+https://github.com/konstantinosKokos/telos.git@v0.2.0
 ```
 
 Or from a local clone:
