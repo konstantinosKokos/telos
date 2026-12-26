@@ -19,7 +19,7 @@ class Algebra(ABC, Module):
     @abstractmethod
     def neg(self, x: Tensor) -> Tensor: ...
 
-    def rshift(self, x: Tensor) -> Tensor: return pad(x[..., 1:], pad=(0, 1), value=self.bot)
+    def lshift(self, x: Tensor) -> Tensor: return pad(x[..., 1:], pad=(0, 1), value=self.bot)
 
     @abstractmethod
     def running_meet(self, x: Tensor) -> Tensor: ...

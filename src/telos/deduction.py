@@ -99,7 +99,7 @@ class Model(Module):
                 case Negation(x):
                     return algebra.neg(go(trace, x))
                 case Next(x):
-                    return algebra.rshift(go(trace, x))
+                    return algebra.lshift(go(trace, x))
                 case Disjunction(l, r):
                     return algebra.join(go(trace, l), go(trace, r))
                 case Conjunction(l, r):

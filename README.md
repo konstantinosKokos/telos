@@ -93,7 +93,7 @@ An `Algebra` is a `torch.nn.Module` that fixes the semantics of every connective
 | `Φ₁ → Φ₂`    | `implies(x, y)` |
 | `¬Φ`         | `neg(x)`        |
 
-The temporal operators are carried by `shift` (for `X`) and five sequence reductions (`running_meet`, `running_join`, 
+The temporal operators are carried by `lshift` (for `X`) and five sequence reductions (`running_meet`, `running_join`, 
 `exists`, `forall`, and `span_meet`). `Algebra` itself commits to no carrier and no way of reducing a sequence. 
 `telos.algebras.components` supplies both, as two independent choices.
 
@@ -196,7 +196,7 @@ and `mellowmax` for a lifted algebra.
 
 The audit predicates are library code and apply to any algebra:
 
-- `telos.algebras.properties` expresses each law as a combinator over the operations it constrains -- 
+- `telos.algebras.properties` expresses each law as a combinator over the algebra's operations -- 
   `commutative`, `associative`, `idempotent`, `absorption`, `distributive`, `involutive`, `de_morgan`, 
   `complementary`, `monotone`, `unital`, `zero_free`, `residuated`, `adjoint`, `generated`.
 - `telos.algebras.gradients` probes the backward pass -- `selective`, `nonnegative`, `normalized`, and `regime`, 
@@ -259,9 +259,7 @@ Same formula, multiple algebras and evaluations across two trace dtypes.
 
 ## Implementation Notes
 - Telos evaluates LTL over finite, fixed-duration traces and cannot work with infinite streams.
-- `X(Φ)` is padded with `algebra.bot` past the last time step, biasing trace-edge readings toward dissatisfaction. 
-  For the averaging algebras (`Boltzmann`, `Mellowmax`) `bot` is a finite sentinel that participates in the mean 
-  rather than annihilating it, so the padding reads as one emphatic vote instead of a hard floor.
+- `X(Φ)` is padded with `algebra.bot` past the last time step, biasing trace-edge readings toward dissatisfaction.
 - `U(Φ₁, Φ₂)` uses the overlapping convention: `Φ₁` must hold at every tick up to and including the one that 
   witnesses `Φ₂`.
 - `◇` and `□` cost linear time in the trace duration; an unbounded `U` costs quadratic time and memory.
